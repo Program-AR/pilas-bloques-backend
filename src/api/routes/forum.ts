@@ -3,9 +3,9 @@ import { syncHandler, AuthenticatedRequest } from './utils'
 import { tokenAuth, requiredBody } from './middlewares'
 import { ClientError, Forbidden } from './errorHandlers'
 import { forumVerificationMail } from '../mailing/mails'
-import { User, UserModel } from '../../models/user'
+import { UserModel } from '../../models/user'
 import { ForumVerificationCodeModel, generateVerificationCode, MAX_VERIFICATION_ATTEMPTS } from '../../models/forumVerificationCode'
-import { setForoCookie, clearForoCookie } from './forumCookies'
+import { setForoCookie } from './forumCookies'
 
 const router = express.Router()
 
@@ -30,7 +30,7 @@ router.get('/status', tokenAuth, syncHandler(async ({ user }: AuthenticatedReque
   const hasMultipleAccounts = accounts.length > 1
   const isCurrentAccountPrimary = hasMultipleAccounts ? Boolean(user.isForumPrimary) : true
   const isVerified = Boolean(user.forumVerifiedAt)
-  const canAccessForum = isCurrentAccountPrimary && isVerified
+  const canAccessForum = user.canAccessForum
 
   res.json({
     hasEmail: true,
@@ -50,7 +50,7 @@ router.get('/status', tokenAuth, syncHandler(async ({ user }: AuthenticatedReque
 }))
 
 router.post('/send-code', tokenAuth, syncHandler(async ({ user, body, transport }: AuthenticatedRequest, res) => {
-  const emailInput = body?.email || user.email
+  const emailInput = user.email || body?.email
   if (!emailInput) throw new ClientError('Email is required')
 
   const email = emailInput.toLowerCase().trim()
@@ -58,7 +58,7 @@ router.post('/send-code', tokenAuth, syncHandler(async ({ user, body, transport 
 
   const code = generateVerificationCode()
 
-  await ForumVerificationCodeModel.deleteMany({ email })
+  await ForumVerificationCodeModel.deleteMany({ email, userId: user._id.toString() })
   await ForumVerificationCodeModel.create({
     email,
     userId: user._id.toString(),
@@ -80,11 +80,11 @@ router.post('/send-code', tokenAuth, syncHandler(async ({ user, body, transport 
 }))
 
 router.post('/verify-code', tokenAuth, requiredBody('code'), syncHandler(async ({ user, body }: AuthenticatedRequest, res) => {
-  const emailInput = body?.email || user.email
+  const emailInput = user.email || body?.email
   if (!emailInput) throw new ClientError('Email is required')
 
   const email = emailInput.toLowerCase().trim()
-  const verification = await ForumVerificationCodeModel.findLatestByEmail(email)
+  const verification = await ForumVerificationCodeModel.findLatestByEmailAndUser(email, user._id.toString())
 
   if (!verification) throw new ClientError('Verification code expired or not found')
   if (verification.attempts >= MAX_VERIFICATION_ATTEMPTS) {
@@ -99,64 +99,66 @@ router.post('/verify-code', tokenAuth, requiredBody('code'), syncHandler(async (
 
   if (!user.email) {
     user.email = email
+    await user.save()
   }
 
   const accounts = await UserModel.findAllByEmail(email).exec()
 
+  const existingPrimary = accounts.find(a => a.isForumPrimary)
+  if (existingPrimary && existingPrimary._id.toString() !== user._id.toString()) {
+    await ForumVerificationCodeModel.deleteOne({ _id: verification._id })
+    res.json({
+      ok: true,
+      isPrimary: false,
+      selectedPrimaryUsername: existingPrimary.username,
+      canAccessForum: false
+    })
+    return
+  }
+
+  let selectedUser = user
   if (accounts.length > 1) {
     if (!body.selectedPrimaryUserId) {
       throw new ClientError('Multiple accounts found. Please select a primary user.')
     }
 
-    const selectedUser = accounts.find(a => a._id.toString() === body.selectedPrimaryUserId.toString())
-    if (!selectedUser) throw new ClientError('Selected user does not belong to this email')
-
-    await ForumVerificationCodeModel.deleteOne({ _id: verification._id })
-
-    for (const acc of accounts) {
-      const isSelected = acc._id.toString() === selectedUser._id.toString()
-      acc.isForumPrimary = isSelected
-      if (isSelected) {
-        acc.forumVerifiedAt = new Date()
-      }
-      await acc.save()
-    }
-
-    const updatedUser = await UserModel.findById(user._id).exec()
-    if (updatedUser.isForumPrimary) {
-      setForoCookie(res, updatedUser)
-    }
-
-    res.json({
-      ok: true,
-      isPrimary: updatedUser.isForumPrimary,
-      selectedPrimaryUsername: selectedUser.username,
-      canAccessForum: updatedUser.isForumPrimary
-    })
-    return
+    const found = accounts.find(a => a._id.toString() === body.selectedPrimaryUserId.toString())
+    if (!found) throw new ClientError('Selected user does not belong to this email')
+    selectedUser = found
   }
 
   await ForumVerificationCodeModel.deleteOne({ _id: verification._id })
 
-  user.isForumPrimary = true
-  user.forumVerifiedAt = new Date()
-  await user.save()
+  const primaryUser = await UserModel.setForumPrimary(email, selectedUser._id.toString())
+  const isPrimary = primaryUser._id.toString() === user._id.toString()
 
-  setForoCookie(res, user)
-  res.json({ ok: true, isPrimary: true, canAccessForum: true })
+  if (isPrimary) {
+    setForoCookie(res, primaryUser)
+  }
+
+  res.json({
+    ok: true,
+    isPrimary,
+    selectedPrimaryUsername: primaryUser.username,
+    canAccessForum: isPrimary && primaryUser.canAccessForum
+  })
 }))
 
 router.post('/session', tokenAuth, syncHandler(async ({ user }: AuthenticatedRequest, res) => {
-  if (!user.email) throw new Forbidden('User has no email associated')
+  if (!user.canAccessForum) {
+    if (!user.email) throw new Forbidden('User has no email associated')
 
-  const accounts = await UserModel.findAllByEmail(user.email).exec()
-  if (accounts.length > 1 && !user.isForumPrimary) {
-    const primary = accounts.find(a => a.isForumPrimary)
-    throw new Forbidden(`This account is not the primary account for forum access. Primary account: ${primary ? primary.username : 'None'}`)
-  }
+    const accounts = await UserModel.findAllByEmail(user.email).exec()
+    if (accounts.length > 1 && !user.isForumPrimary) {
+      const primary = accounts.find(a => a.isForumPrimary)
+      throw new Forbidden(`This account is not the primary account for forum access. Primary account: ${primary ? primary.username : 'None'}`)
+    }
 
-  if (!user.forumVerifiedAt) {
-    throw new Forbidden('Account has not been verified for forum access')
+    if (!user.forumVerifiedAt) {
+      throw new Forbidden('Account has not been verified for forum access')
+    }
+
+    throw new Forbidden('Account cannot access forum')
   }
 
   setForoCookie(res, user)

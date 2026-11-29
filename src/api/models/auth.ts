@@ -3,6 +3,8 @@ import * as crypto from 'crypto'
 import { Unauthorized } from '../routes/errorHandlers'
 import { User } from '../../models/user'
 
+const LOGIN_EXPIRATION_DAYS = parseInt(process.env.LOGIN_EXPIRATION_DAYS) || 30
+
 type EncodedPassword = {
   salt: string,
   hashedPassword: string
@@ -49,7 +51,7 @@ export const newForoToken = (user: User): string => {
     email: user.email || ''
   }
 
-  return jwt.sign(payloadForo, secret, { expiresIn: '1 day' })
+  return jwt.sign(payloadForo, secret, { expiresIn: LOGIN_EXPIRATION_DAYS})
 }
 
 export const parseForoToken = (token: string): ForoTokenData => {

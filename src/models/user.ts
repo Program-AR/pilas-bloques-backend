@@ -45,6 +45,36 @@ export class User implements Base<string> {
   get answeredQuestionIds() { return this.answers.map(({ question }) => question.id) }
 
   /**
+   * @returns true if the user can access the forum
+   */
+  get canAccessForum(): boolean {
+    return Boolean(this.email && this.isForumPrimary && this.forumVerifiedAt)
+  }
+
+  /**
+   * 
+   * @param email is the email to search
+   * @param primaryUserId is the id of the user to set as primary
+   * @returns the updated primary user
+   */
+
+  static async setForumPrimary(this: ReturnModelType<typeof User>, email: string, primaryUserId: string) {
+    const normalizedEmail = this.standarizeIdentifier(email)
+
+    await this.updateMany(
+      { email: normalizedEmail },
+      { $set: { isForumPrimary: false } }
+    ).exec()
+
+    return this.findByIdAndUpdate(
+      primaryUserId,
+      { $set: { isForumPrimary: true, forumVerifiedAt: new Date() } },
+      { new: true }
+    ).exec()
+  }
+
+
+  /**
    * 
    * @param username is the non-standarized username (could have UpperCase letters)
    * @returns the user from the DB

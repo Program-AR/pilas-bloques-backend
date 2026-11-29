@@ -9,7 +9,7 @@ import { setForoCookie, clearForoCookie } from './forumCookies'
 
 const LOGIN_EXPIRATION_DAYS = parseInt(process.env.LOGIN_EXPIRATION_DAYS) || 30
 
-const toJsonUser = (user: User) => ({ id: user._id, token: newToken(user,LOGIN_EXPIRATION_DAYS), ...user.profile, answeredQuestionIds: user.answeredQuestionIds, experimentGroup: user.experimentGroup })
+const toJsonUser = (user: User) => ({ id: user._id, token: newToken(user, LOGIN_EXPIRATION_DAYS), ...user.profile, answeredQuestionIds: user.answeredQuestionIds, experimentGroup: user.experimentGroup })
 
 const router = express.Router()
 
@@ -24,7 +24,7 @@ router.post('/login', requiredBody('username', 'password'), syncHandler(async ({
   const user = await UserModel.findByUsername(body.username).exec()
   if (!user || !verifyPassword(body.password, user)) throw new WrongCredentials()
 
-  if (user.email && user.isForumPrimary && user.forumVerifiedAt) {
+  if (user.canAccessForum) {
     setForoCookie(res, user)
   }
 
@@ -45,7 +45,7 @@ router.post('/password-recovery', requiredQueryParams('userIdentifier'), syncHan
   const userIdentifier = query['userIdentifier'] as string
   const identifierIsMail = userIdentifier.includes('@')
   const user = identifierIsMail ? await UserModel.findByEmail(userIdentifier).exec() : await UserModel.findByUsername(userIdentifier).exec()
-  
+
   if (user && user.email) {
     try {
       await transport.sendMail(passwordRecoveryMail(user))
@@ -84,7 +84,7 @@ router.get('/users/exists', requiredQueryParams('username'), syncHandler(async (
 router.post('/valid-token', requiredQueryParams('token'), syncHandler(async ({ query }: AuthenticatedRequest, res) => {
   const { id } = parseToken(query['token'] as string)
   const user = await UserModel.findById(id).exec()
-  
+
   res.json(Boolean(user))
 }))
 

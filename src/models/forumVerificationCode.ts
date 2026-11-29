@@ -25,15 +25,8 @@ export class ForumVerificationCode {
   @prop({ required: true, default: Date.now, expires: CODE_EXPIRATION_SECONDS })
   createdAt: Date
 
-  static findLatestByEmail(this: ReturnModelType<typeof ForumVerificationCode>, email: string) {
-    return this.findOne({ email: email.toLowerCase() }).sort({ createdAt: -1 })
-  }
-
-  static findValidCode(this: ReturnModelType<typeof ForumVerificationCode>, email: string, code: string) {
-    return this.findOne({
-      email: email.toLowerCase(),
-      code: code.trim()
-    })
+  static findLatestByEmailAndUser(this: ReturnModelType<typeof ForumVerificationCode>, email: string, userId: string) {
+    return this.findOne({ email: email.toLowerCase(), userId }).sort({ createdAt: -1 })
   }
 }
 
