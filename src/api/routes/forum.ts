@@ -4,7 +4,7 @@ import { tokenAuth, requiredBody } from './middlewares'
 import { ClientError, Forbidden } from './errorHandlers'
 import { forumVerificationMail } from '../mailing/mails'
 import { UserModel } from '../../models/user'
-import { ForumVerificationCodeModel, generateVerificationCode, MAX_VERIFICATION_ATTEMPTS } from '../../models/forumVerificationCode'
+import { ForumVerificationCodeModel, generateVerificationCode, MAX_VERIFICATION_ATTEMPTS, VERIFICATION_CODE_LENGTH } from '../../models/forumVerificationCode'
 import { setForoCookie } from './forumCookies'
 
 const router = express.Router()
@@ -17,7 +17,6 @@ router.get('/status', tokenAuth, syncHandler(async ({ user }: AuthenticatedReque
       email: null,
       isVerified: false,
       hasMultipleAccounts: false,
-      accountsWithSameEmail: [],
       isCurrentAccountPrimary: false,
       primaryAccountUsername: null,
       canAccessForum: false
@@ -37,12 +36,6 @@ router.get('/status', tokenAuth, syncHandler(async ({ user }: AuthenticatedReque
     email: user.email,
     isVerified,
     hasMultipleAccounts,
-    accountsWithSameEmail: accounts.map(a => ({
-      id: a._id,
-      username: a.username,
-      nickName: a.profile?.nickName || a.username,
-      isForumPrimary: Boolean(a.isForumPrimary)
-    })),
     isCurrentAccountPrimary,
     primaryAccountUsername: primaryAccount ? primaryAccount.username : null,
     canAccessForum
@@ -76,7 +69,7 @@ router.post('/send-code', tokenAuth, syncHandler(async ({ user, body, transport 
     }
   }
 
-  res.json({ ok: true, email })
+  res.json({ ok: true, email, codeLength: VERIFICATION_CODE_LENGTH })
 }))
 
 router.post('/verify-code', tokenAuth, requiredBody('code'), syncHandler(async ({ user, body }: AuthenticatedRequest, res) => {
@@ -116,20 +109,9 @@ router.post('/verify-code', tokenAuth, requiredBody('code'), syncHandler(async (
     return
   }
 
-  let selectedUser = user
-  if (accounts.length > 1) {
-    if (!body.selectedPrimaryUserId) {
-      throw new ClientError('Multiple accounts found. Please select a primary user.')
-    }
-
-    const found = accounts.find(a => a._id.toString() === body.selectedPrimaryUserId.toString())
-    if (!found) throw new ClientError('Selected user does not belong to this email')
-    selectedUser = found
-  }
-
   await ForumVerificationCodeModel.deleteOne({ _id: verification._id })
 
-  const primaryUser = await UserModel.setForumPrimary(email, selectedUser._id.toString())
+  const primaryUser = await UserModel.setForumPrimary(email, user._id.toString())
   const isPrimary = primaryUser._id.toString() === user._id.toString()
 
   if (isPrimary) {

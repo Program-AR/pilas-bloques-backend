@@ -51,7 +51,7 @@ export const newForoToken = (user: User): string => {
     email: user.email || ''
   }
 
-  return jwt.sign(payloadForo, secret, { expiresIn: LOGIN_EXPIRATION_DAYS})
+  return jwt.sign(payloadForo, secret, { expiresIn: `${LOGIN_EXPIRATION_DAYS} days` })
 }
 
 export const parseForoToken = (token: string): ForoTokenData => {

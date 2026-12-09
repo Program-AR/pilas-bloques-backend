@@ -1,7 +1,7 @@
 import describeApi from './describeApi'
 import { matchBody, hasBodyProperty, emailSent } from './utils'
 import { userJson, username, password } from './sessionMock'
-import { ForumVerificationCodeModel } from '../../src/models/forumVerificationCode'
+import { ForumVerificationCodeModel, VERIFICATION_CODE_LENGTH } from '../../src/models/forumVerificationCode'
 import { UserModel } from '../../src/models/user'
 
 describeApi('Forum Authentication & Authorization', (request, { authenticated, token }) => {
@@ -63,7 +63,6 @@ describeApi('Forum Authentication & Authorization', (request, { authenticated, t
         .expect(200)
 
       expect(resStatus.body.hasMultipleAccounts).toBe(true)
-      expect(resStatus.body.accountsWithSameEmail).toHaveLength(2)
       expect(resStatus.body.canAccessForum).toBe(false)
     })
   })
@@ -86,13 +85,13 @@ describeApi('Forum Authentication & Authorization', (request, { authenticated, t
         .send({ email: 'lita.sadosky@program.ar' })
         .expect(200)
         .then(emailSent('Código de ingreso al Foro de Pilas Bloques'))
-        .then(matchBody({ ok: true, email: 'lita.sadosky@program.ar' }))
+        .then(matchBody({ ok: true, email: 'lita.sadosky@program.ar', codeLength: VERIFICATION_CODE_LENGTH }))
 
       // Verify code was created in database
       const currentUser = await UserModel.findByUsername(username).exec()
       const codeRecord = await ForumVerificationCodeModel.findLatestByEmailAndUser('lita.sadosky@program.ar', currentUser._id.toString())
       expect(codeRecord).not.toBeNull()
-      expect(codeRecord.code).toHaveLength(6)
+      expect(codeRecord.code).toHaveLength(VERIFICATION_CODE_LENGTH)
     })
   })
 
@@ -179,14 +178,9 @@ describeApi('Forum Authentication & Authorization', (request, { authenticated, t
 
       const record = await ForumVerificationCodeModel.findLatestByEmailAndUser(sharedEmail, user1Res.body.id)
 
-      // Verifying without selectedPrimaryUserId must fail
+      // Verifying marks the authenticated user as primary
       await request().post(`/forum/verify-code?access_token=${user1Res.body.token}`)
         .send({ email: sharedEmail, code: record.code })
-        .expect(400, 'Multiple accounts found. Please select a primary user.')
-
-      // Verifying with selectedPrimaryUserId sets primary user
-      await request().post(`/forum/verify-code?access_token=${user1Res.body.token}`)
-        .send({ email: sharedEmail, code: record.code, selectedPrimaryUserId: user1Res.body.id })
         .expect(200)
         .expect('set-cookie', /foro_session=/)
         .then(matchBody({
@@ -220,7 +214,7 @@ describeApi('Forum Authentication & Authorization', (request, { authenticated, t
 
       const primaryCode = await ForumVerificationCodeModel.findLatestByEmailAndUser(sharedEmail, primaryRes.body.id)
       await request().post(`/forum/verify-code?access_token=${primaryRes.body.token}`)
-        .send({ email: sharedEmail, code: primaryCode.code, selectedPrimaryUserId: primaryRes.body.id })
+        .send({ email: sharedEmail, code: primaryCode.code })
         .expect(200)
 
       // Second user without email verifies the same email
@@ -230,7 +224,7 @@ describeApi('Forum Authentication & Authorization', (request, { authenticated, t
 
       const newUserCode = await ForumVerificationCodeModel.findLatestByEmailAndUser(sharedEmail, newUserRes.body.id)
       const verifyRes = await request().post(`/forum/verify-code?access_token=${newUserRes.body.token}`)
-        .send({ email: sharedEmail, code: newUserCode.code, selectedPrimaryUserId: newUserRes.body.id })
+        .send({ email: sharedEmail, code: newUserCode.code })
         .expect(200)
 
       expect(verifyRes.body).toMatchObject({
@@ -268,7 +262,7 @@ describeApi('Forum Authentication & Authorization', (request, { authenticated, t
 
       const record = await ForumVerificationCodeModel.findLatestByEmailAndUser(sharedEmail, u1Res.body.id)
       await request().post(`/forum/verify-code?access_token=${u1Res.body.token}`)
-        .send({ email: sharedEmail, code: record.code, selectedPrimaryUserId: u1Res.body.id })
+        .send({ email: sharedEmail, code: record.code })
         .expect(200)
 
       // Now u2 tries to get forum session
@@ -290,7 +284,7 @@ describeApi('Forum Authentication & Authorization', (request, { authenticated, t
 
       const record = await ForumVerificationCodeModel.findLatestByEmailAndUser(sharedEmail, u1Res.body.id)
       await request().post(`/forum/verify-code?access_token=${u1Res.body.token}`)
-        .send({ email: sharedEmail, code: record.code, selectedPrimaryUserId: u1Res.body.id })
+        .send({ email: sharedEmail, code: record.code })
         .expect(200)
 
       await request().post(`/forum/session?access_token=${u1Res.body.token}`)

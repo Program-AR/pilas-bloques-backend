@@ -3,9 +3,12 @@ import * as crypto from 'crypto'
 
 export const CODE_EXPIRATION_SECONDS = 900 // 15 minutos
 export const MAX_VERIFICATION_ATTEMPTS = 5
+export const VERIFICATION_CODE_LENGTH = 6
 
 export const generateVerificationCode = (): string => {
-  return crypto.randomInt(100000, 1000000).toString()
+  const min = 10 ** (VERIFICATION_CODE_LENGTH - 1)
+  const max = 10 ** VERIFICATION_CODE_LENGTH
+  return crypto.randomInt(min, max).toString()
 }
 
 @modelOptions({ options: { allowMixed: Severity.ALLOW } })
