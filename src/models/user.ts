@@ -27,6 +27,10 @@ export class User implements Base<string> {
   parentDNI: string
   @prop()
   email?: string
+  @prop({ default: false })
+  isForumPrimary?: boolean
+  @prop()
+  forumVerifiedAt?: Date
   @prop({ _id: false, type: Answer })
   answers: Answer[]
   @prop()
@@ -39,6 +43,36 @@ export class User implements Base<string> {
   }
 
   get answeredQuestionIds() { return this.answers.map(({ question }) => question.id) }
+
+  /**
+   * @returns true if the user can access the forum
+   */
+  get canAccessForum(): boolean {
+    return Boolean(this.email && this.isForumPrimary && this.forumVerifiedAt)
+  }
+
+  /**
+   * 
+   * @param email is the email to search
+   * @param primaryUserId is the id of the user to set as primary
+   * @returns the updated primary user
+   */
+
+  static async setForumPrimary(this: ReturnModelType<typeof User>, email: string, primaryUserId: string) {
+    const normalizedEmail = this.standarizeIdentifier(email)
+
+    await this.updateMany(
+      { email: normalizedEmail },
+      { $set: { isForumPrimary: false } }
+    ).exec()
+
+    return this.findByIdAndUpdate(
+      primaryUserId,
+      { $set: { isForumPrimary: true, forumVerifiedAt: new Date() } },
+      { new: true }
+    ).exec()
+  }
+
 
   /**
    * 
@@ -56,6 +90,14 @@ export class User implements Base<string> {
  */
   static findByEmail(this: ReturnModelType<typeof User>, email: string) {
     return this.findOne({ 'email': this.standarizeIdentifier(email) })
+  }
+
+  /**
+   * @param email is the email to search
+   * @returns all users associated with this email
+   */
+  static findAllByEmail(this: ReturnModelType<typeof User>, email: string) {
+    return this.find({ 'email': this.standarizeIdentifier(email) })
   }
 
   static standarizeIdentifier(this: ReturnModelType<typeof User>, username: string) {
