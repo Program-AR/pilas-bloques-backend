@@ -2,6 +2,7 @@ import { prop, getModelForClass, ReturnModelType, modelOptions, Severity } from 
 import * as crypto from 'crypto'
 
 export const CODE_EXPIRATION_SECONDS = 900 // 15 minutos
+export const RESEND_COOLDOWN_SECONDS = 60
 export const MAX_VERIFICATION_ATTEMPTS = 5
 export const VERIFICATION_CODE_LENGTH = 6
 
@@ -30,6 +31,10 @@ export class ForumVerificationCode {
 
   static findLatestByEmailAndUser(this: ReturnModelType<typeof ForumVerificationCode>, email: string, userId: string) {
     return this.findOne({ email: email.toLowerCase(), userId }).sort({ createdAt: -1 })
+  }
+
+  static findLatestByUser(this: ReturnModelType<typeof ForumVerificationCode>, userId: string) {
+    return this.findOne({ userId }).sort({ createdAt: -1 })
   }
 }
 

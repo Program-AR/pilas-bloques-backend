@@ -64,6 +64,12 @@ export class Forbidden extends HttpCodeError {
   }
 }
 
+export class TooManyRequests extends HttpCodeError {
+  constructor(message = 'Too many requests') {
+    super(429, message)
+  }
+}
+
 
 export class EntityNotFound extends HttpCodeError {
   constructor(entity: string, id?: any) {

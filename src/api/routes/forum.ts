@@ -1,10 +1,12 @@
 import * as express from 'express'
 import { syncHandler, AuthenticatedRequest } from './utils'
 import { tokenAuth, requiredBody } from './middlewares'
-import { ClientError, Forbidden } from './errorHandlers'
+import { ClientError, Forbidden, TooManyRequests } from './errorHandlers'
 import { forumVerificationMail } from '../mailing/mails'
 import { UserModel } from '../../models/user'
-import { ForumVerificationCodeModel, generateVerificationCode, MAX_VERIFICATION_ATTEMPTS, VERIFICATION_CODE_LENGTH } from '../../models/forumVerificationCode'
+import {
+  ForumVerificationCodeModel, generateVerificationCode, MAX_VERIFICATION_ATTEMPTS, RESEND_COOLDOWN_SECONDS, VERIFICATION_CODE_LENGTH
+} from '../../models/forumVerificationCode'
 import { setForoCookie } from './forumCookies'
 
 const router = express.Router()
@@ -48,6 +50,11 @@ router.post('/send-code', tokenAuth, syncHandler(async ({ user, body, transport 
 
   const email = emailInput.toLowerCase().trim()
   if (!email.includes('@')) throw new ClientError('Invalid email format')
+
+  const latestCode = await ForumVerificationCodeModel.findLatestByUser(user._id.toString())
+  if (latestCode && Date.now() - latestCode.createdAt.getTime() < RESEND_COOLDOWN_SECONDS * 1000) {
+    throw new TooManyRequests('Please wait before requesting a new verification code.')
+  }
 
   const code = generateVerificationCode()
 

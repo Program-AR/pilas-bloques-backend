@@ -93,6 +93,36 @@ describeApi('Forum Authentication & Authorization', (request, { authenticated, t
       expect(codeRecord).not.toBeNull()
       expect(codeRecord.code).toHaveLength(VERIFICATION_CODE_LENGTH)
     })
+
+    test('Enforces resend cooldown when requesting a new code too soon', async () => {
+      await request().post(authenticated('/forum/send-code'))
+        .send({ email: 'cooldown@program.ar' })
+        .expect(200)
+
+      await request().post(authenticated('/forum/send-code'))
+        .send({ email: 'cooldown@program.ar' })
+        .expect(429, 'Please wait before requesting a new verification code.')
+    })
+  })
+
+  describe('POST /register forum hardening', () => {
+    test('Ignores injected forum verification fields and normalizes email', async () => {
+      const res = await request().post('/register')
+        .send({
+          ...userJson,
+          username: 'MASS_ASSIGN_TEST',
+          email: '  UPPER@Program.ar  ',
+          isForumPrimary: true,
+          forumVerifiedAt: new Date().toISOString()
+        })
+        .expect(200)
+
+      const createdUser = await UserModel.findById(res.body.id).exec()
+      expect(createdUser.email).toBe('upper@program.ar')
+      expect(createdUser.isForumPrimary).toBe(false)
+      expect(createdUser.forumVerifiedAt).toBeUndefined()
+      expect(createdUser.canAccessForum).toBe(false)
+    })
   })
 
   describe('POST /forum/verify-code', () => {

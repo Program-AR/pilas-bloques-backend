@@ -15,8 +15,19 @@ const router = express.Router()
 
 router.post('/register', requiredBody('username', 'password'), syncHandler(async ({ body }: AuthenticatedRequest, res) => {
   const username = UserModel.standarizeIdentifier(body.username)
-  const experimentGroup = body.context.experimentGroup
-  const user = await UserModel.create({ ...body, experimentGroup, username, ...generatePassword(body.password) })
+  const email = typeof body.email === 'string' && body.email.trim()
+    ? UserModel.standarizeIdentifier(body.email.trim())
+    : undefined
+  const experimentGroup = body.context?.experimentGroup
+  const user = await UserModel.create({
+    username,
+    ...(email && { email }),
+    parentDNI: body.parentDNI,
+    parentName: body.parentName,
+    profile: body.profile,
+    experimentGroup,
+    ...generatePassword(body.password)
+  })
   res.json(toJsonUser(user))
 }))
 
